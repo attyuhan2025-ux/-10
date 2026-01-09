@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>經典俄羅斯方塊</title>
+    <style>
+        :root {
+            --bg-color: #202028;
+            --ui-bg: rgba(0, 0, 0, 0.8);
+            --accent: #4ade80;
+            --text-color: #fff;
+        }
+
+        body {
+            background: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden; /* 防止捲動 */
+            touch-action: none; /* 防止手機觸控縮放 */
+        }
+
+        /* 遊戲容器 */
+        #game-container {
+            position: relative;
+            border: 4px solid #333;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            background-color: #000;
+            /* 讓容器自適應，但最大不超過視窗高度 */
+            max-height: 95vh;
+            aspect-ratio: 12/20;
+        }
+
+        canvas {
+            display: block;
+            background-color: #000;
+            /* 響應式調整，保持比例 */
+            height: 100%;
+            width: auto;
+            max-height: 95vh;
+        }
+
+        /* 資訊面板通用樣式 */
+        .info-panel {
+            position: absolute;
+            top: 10px;
+            padding: 5px 10px;
+            background: rgba(0, 0, 0, 0.6);
+            border-radius: 4px;
+            font-size: 16px;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 10;
+            border: 1px solid #555;
+            min-width: 80px;
+            text-align: center;
+        }
+
+        /* 左上：等級 */
+        #level-display {
+            left: 10px;
+            color: #4ade80; /* 綠色 */
+            text-align: left;
+        }
+
+        /* 右上：分數 */
+        #score-display {
+            right: 10px;
+            color: #fbbf24; /* 黃色 */
+            text-align: right;
+        }
+
+        /* 中間：下一個預覽 */
+        #next-display {
+            left: 50%;
+            transform: translateX(-50%);
+            top: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2px 5px;
+        }
+
+        #next-canvas {
+            background: transparent;
+            margin-top: 2px;
+            /* 確保畫布在 CSS 中不會被拉伸，保持像素比例 */
+            width: 100px; 
+            height: 80px;
+        }
+
+        .label {
+            font-size: 12px;
+            color: #aaa;
+            display: block;
+            text-transform: uppercase;
+        }
+
+        /* 遊戲開始/結束 覆蓋層 */
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+        }
+
+        h1 {
+            margin: 0 0 20px 0;
+            font-size: 2.5rem; /* 放大標題 */
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+            -webkit-background-clip: text;
+            color: transparent;
+            text-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+
+        .btn-group {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 80%;
+            max-width: 250px;
+        }
+
+        button {
+            background: transparent;
+            border: 2px solid #fff;
+            color: #fff;
+            padding: 12px 24px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: all 0.2s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #fff;
+            color: #000;
+            transform: scale(1.05);
+        }
+
+        button.difficulty-btn {
+            border-color: #4ade80;
+            color: #4ade80;
+        }
+        button.difficulty-btn:hover {
+            background: #4ade80;
+            color: #000;
+        }
+
+        /* 操作說明 */
+        #controls-hint {
+            margin-top: 20px;
+            color: #888;
+            font-size: 1rem;
+            text-align: center;
+            line-height: 1.6;
+        }
+        
+        /* 手機版虛擬按鍵 */
+        #mobile-controls {
+            display: none; /* 預設隱藏，透過 JS 偵測開啟 */
+            width: 100%;
+            max-width: 480px; /* 配合放大後的寬度 */
+            margin-top: 10px;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-sizing: border-box;
+            position: absolute;
+            bottom: 20px;
+            z-index: 30; /* 確保按鈕在最上層 */
+        }
+
+        .d-pad {
+            display: grid;
+            grid-template-columns: 70px 70px 70px;
+            gap: 15px;
+            justify-content: center;
+            width: 100%;
+        }
+
+        .ctrl-btn {
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            user-select: none;
+            touch-action: manipulation;
+            color: #fff;
+            backdrop-filter: blur(2px);
+        }
+        
+        .ctrl-btn:active {
+            background: rgba(255, 255, 255, 0.5);
+            transform: scale(0.95);
+        }
+
+        /* 手機版樣式調整 */
+        @media (hover: none) and (pointer: coarse) {
+            #mobile-controls { display: flex; }
+            #keyboard-hint { display: none; }
+            /* 手機上隱藏遊戲內的操作說明文字，避免遮擋 */
+            #controls-hint { display: none; }
+            h1 { font-size: 2rem; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- 遊戲畫布：尺寸放大為 480x800 (原 240x400) -->
+        <canvas id="tetris" width="480" height="800"></canvas>
+        
+        <!-- 左上：難度 -->
+        <div class="info-panel" id="level-display">
+            <span class="label">難度</span>
+            <span id="level-value">1</span>
+        </div>
+
+        <!-- 中間：下一個預覽 -->
+        <div class="info-panel" id="next-display">
+            <span class="label">NEXT</span>
+            <!-- 預覽畫布：尺寸縮小為 100x80，配合 20px 的縮放比例 -->
+            <canvas id="next-canvas" width="100" height="80"></canvas>
+        </div>
+
+        <!-- 右上：分數 -->
+        <div class="info-panel" id="score-display">
+            <span class="label">分數</span>
+            <span id="score-value">0</span>
+        </div>
+
+        <!-- 開始/選單畫面 -->
+        <div id="overlay">
+            <h1>TETRIS</h1>
+            <div id="menu-content" class="btn-group">
+                <div style="text-align:center; margin-bottom:10px; color:#ddd;">選擇難度開始</div>
+                <button class="difficulty-btn" onclick="startGame('low')">低級 (Low)</button>
+                <button class="difficulty-btn" onclick="startGame('medium')">中級 (Mid)</button>
+                <button class="difficulty-btn" onclick="startGame('high')">高級 (High)</button>
+            </div>
+            <div id="game-over-content" class="btn-group" style="display:none;">
+                <div style="text-align:center; font-size: 2rem; color: #ef4444; margin-bottom: 15px; font-weight:bold;">GAME OVER</div>
+                <div style="text-align:center; margin-bottom: 20px; font-size: 1.2rem;">
+                    最終分數: <span id="final-score" style="color:#fbbf24">0</span>
+                </div>
+                <button onclick="resetMenu()">回主選單</button>
+            </div>
+            
+            <div id="controls-hint">
+                <div id="keyboard-hint">
+                    操作說明：<br>
+                    ← 左移 | 右移 →<br>
+                    ↓ 加速 | ↑ 旋轉
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 手機版控制器 -->
+    <div id="mobile-controls">
+        <div class="d-pad">
+            <div class="ctrl-btn" onclick="playerMove(-1)">←</div>
+            <div class="ctrl-btn" onclick="playerRotate(1)">↻</div>
+            <div class="ctrl-btn" onclick="playerMove(1)">→</div>
+            <div></div> <!-- Spacer -->
+            <div class="ctrl-btn" onclick="playerDrop()">↓</div>
+            <div></div> <!-- Spacer -->
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('tetris');
+    const context = canvas.getContext('2d');
+    
+    // 預覽畫布
+    const nextCanvas = document.getElementById('next-canvas');
+    const nextContext = nextCanvas.getContext('2d');
+
+    // 遊戲主畫面放大倍率 200% (40px per block)
+    const SCALE = 40;
+    
+    // 預覽畫面縮小為主畫面的 50% (20px per block)
+    const PREVIEW_SCALE = 20;
+
+    context.scale(SCALE, SCALE);
+    nextContext.scale(PREVIEW_SCALE, PREVIEW_SCALE);
+
+    // 遊戲狀態
+    const player = {
+        pos: {x: 0, y: 0},
+        matrix: null,
+        next: null, // 儲存下一個方塊
+        score: 0,
+        level: 1,
+        lines: 0,
+    };
+
+    let dropCounter = 0;
+    let dropInterval = 1000;
+    let lastTime = 0;
+    let isPaused = true;
+    let animationId = null;
+
+    // 定義方塊形狀
+    function createPiece(type) {
+        if (type === 'I') {
+            return [
+                [0, 1, 0, 0],
+                [0, 1, 0, 0],
+                [0, 1, 0, 0],
+                [0, 1, 0, 0],
+            ];
+        } else if (type === 'L') {
+            return [
+                [0, 2, 0],
+                [0, 2, 0],
+                [0, 2, 2],
+            ];
+        } else if (type === 'J') {
+            return [
+                [0, 3, 0],
+                [0, 3, 0],
+                [3, 3, 0],
+            ];
+        } else if (type === 'O') {
+            return [
+                [4, 4],
+                [4, 4],
+            ];
+        } else if (type === 'Z') {
+            return [
+                [5, 5, 0],
+                [0, 5, 5],
+                [0, 0, 0],
+            ];
+        } else if (type === 'S') {
+            return [
+                [0, 6, 6],
+                [6, 6, 0],
+                [0, 0, 0],
+            ];
+        } else if (type === 'T') {
+            return [
+                [0, 7, 0],
+                [7, 7, 7],
+                [0, 0, 0],
+            ];
+        }
+    }
+
+    // 定義方塊顏色
+    const colors = [
+        null,
+        '#00f0f0', // I - Cyan
+        '#f0a000', // L - Orange
+        '#0000f0', // J - Blue
+        '#f0f000', // O - Yellow
+        '#f00000', // Z - Red
+        '#00f000', // S - Green
+        '#a000f0', // T - Purple
+    ];
+
+    // 建立矩陣
+    function createMatrix(w, h) {
+        const matrix = [];
+        while (h--) {
+            matrix.push(new Array(w).fill(0));
+        }
+        return matrix;
+    }
+
+    // 遊戲區域
+    const arena = createMatrix(12, 20);
+
+    // 隨機產生一個方塊矩陣
+    function getRandomPiece() {
+        const pieces = 'ILJOTSZ';
+        return createPiece(pieces[pieces.length * Math.random() | 0]);
+    }
+
+    // 繪製邏輯
+    function draw() {
+        // 主畫布
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // 1. 繪製已固定的方塊
+        drawMatrix(arena, {x: 0, y: 0}, context);
+
+        // 2. 計算並繪製輔助線 (Ghost Piece)
+        // 複製當前位置
+        const ghostPos = { x: player.pos.x, y: player.pos.y };
+        // 往下測試直到碰撞
+        while (!collide(arena, { matrix: player.matrix, pos: ghostPos })) {
+            ghostPos.y++;
+        }
+        // 回退一格到最後合法的空位
+        ghostPos.y--;
+        
+        // 繪製輔助方塊 (使用 isGhost = true)
+        drawMatrix(player.matrix, ghostPos, context, true);
+
+        // 3. 繪製玩家目前方塊
+        drawMatrix(player.matrix, player.pos, context);
+    }
+
+    // 繪製預覽
+    function drawNext() {
+        // 清除預覽畫布
+        nextContext.fillStyle = '#000';
+        nextContext.fillRect(0, 0, nextCanvas.width, nextCanvas.height); 
+        
+        if (!player.next) return;
+
+        // 計算置中偏移 (根據邏輯單位，不是像素)
+        const logicalWidth = nextCanvas.width / PREVIEW_SCALE;
+        const logicalHeight = nextCanvas.height / PREVIEW_SCALE;
+
+        const offset = {
+            x: (logicalWidth - player.next[0].length) / 2,
+            y: (logicalHeight - player.next.length) / 2
+        };
+        
+        drawMatrix(player.next, offset, nextContext);
+    }
+
+    // 繪製矩陣核心 (增加 isGhost 參數)
+    function drawMatrix(matrix, offset, ctx, isGhost = false) {
+        matrix.forEach((row, y) => {
+            row.forEach((value, x) => {
+                if (value !== 0) {
+                    if (isGhost) {
+                        // --- 輔助線樣式 ---
+                        // 淡淡的填滿
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        // 明亮的邊框
+                        ctx.lineWidth = 0.05;
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+                        ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                    } else {
+                        // --- 正常方塊樣式 ---
+                        ctx.fillStyle = colors[value];
+                        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        
+                        // 立體邊框
+                        ctx.lineWidth = 0.05;
+                        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+                        ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                        
+                        // 高光
+                        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+                        ctx.fillRect(x + offset.x + 0.1, y + offset.y + 0.1, 0.8, 0.8);
+                    }
+                }
+            });
+        });
+    }
+
+    function merge(arena, player) {
+        player.matrix.forEach((row, y) => {
+            row.forEach((value, x) => {
+                if (value !== 0) {
+                    arena[y + player.pos.y][x + player.pos.x] = value;
+                }
+            });
+        });
+    }
+
+    function rotate(matrix, dir) {
+        for (let y = 0; y < matrix.length; ++y) {
+            for (let x = 0; x < y; ++x) {
+                [
+                    matrix[x][y],
+                    matrix[y][x],
+                ] = [
+                    matrix[y][x],
+                    matrix[x][y],
+                ];
+            }
+        }
+        if (dir > 0) {
+            matrix.forEach(row => row.reverse());
+        } else {
+            matrix.reverse();
+        }
+    }
+
+    function collide(arena, player) {
+        const m = player.matrix;
+        const o = player.pos;
+        for (let y = 0; y < m.length; ++y) {
+            for (let x = 0; x < m[y].length; ++x) {
+                if (m[y][x] !== 0 &&
+                   (arena[y + o.y] &&
+                    arena[y + o.y][x + o.x]) !== 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function arenaSweep() {
+        let rowCount = 1;
+        let linesClearedNow = 0;
+
+        outer: for (let y = arena.length - 1; y > 0; --y) {
+            for (let x = 0; x < arena[y].length; ++x) {
+                if (arena[y][x] === 0) {
+                    continue outer;
+                }
+            }
+
+            const row = arena.splice(y, 1)[0].fill(0);
+            arena.unshift(row);
+            ++y;
+
+            player.score += rowCount * 10;
+            rowCount *= 2;
+            linesClearedNow++;
+        }
+        
+        if (linesClearedNow > 0) {
+            player.lines += linesClearedNow;
+            checkLevelUp();
+            updateScore();
+        }
+    }
+
+    function checkLevelUp() {
+        const linesForNext = Math.floor(player.lines / 10);
+        if (linesForNext > 0 && player.lines % 10 === 0) {
+             dropInterval = dropInterval * 0.9;
+             player.level++;
+        }
+    }
+
+    function update(time = 0) {
+        if (isPaused) return;
+
+        const deltaTime = time - lastTime;
+        lastTime = time;
+
+        dropCounter += deltaTime;
+        if (dropCounter > dropInterval) {
+            playerDrop();
+        }
+
+        draw();
+        animationId = requestAnimationFrame(update);
+    }
+
+    function updateScore() {
+        document.getElementById('score-value').innerText = player.score;
+        document.getElementById('level-value').innerText = player.level;
+    }
+
+    // 玩家方塊重置 (包含預覽邏輯)
+    function playerReset() {
+        // 如果沒有下一個方塊 (第一次開始)，先生成
+        if (player.next === null) {
+            player.next = getRandomPiece();
+        }
+
+        // 當前方塊 = 下一個方塊
+        player.matrix = player.next;
+        // 產生新的下一個方塊
+        player.next = getRandomPiece();
+        
+        // 繪製預覽
+        drawNext();
+
+        player.pos.y = 0;
+        player.pos.x = (arena[0].length / 2 | 0) -
+                       (player.matrix[0].length / 2 | 0);
+        
+        // 碰撞檢測 (Game Over)
+        if (collide(arena, player)) {
+            gameOver();
+        }
+    }
+
+    function playerDrop() {
+        player.pos.y++;
+        if (collide(arena, player)) {
+            player.pos.y--;
+            merge(arena, player);
+            playerReset();
+            arenaSweep();
+        }
+        dropCounter = 0;
+    }
+
+    function playerMove(dir) {
+        player.pos.x += dir;
+        if (collide(arena, player)) {
+            player.pos.x -= dir;
+        }
+    }
+
+    function playerRotate(dir) {
+        const pos = player.pos.x;
+        let offset = 1;
+        rotate(player.matrix, dir);
+        while (collide(arena, player)) {
+            player.pos.x += offset;
+            offset = -(offset + (offset > 0 ? 1 : -1));
+            if (offset > player.matrix[0].length) {
+                rotate(player.matrix, -dir);
+                player.pos.x = pos;
+                return;
+            }
+        }
+    }
+    
+    function startGame(difficulty) {
+        arena.forEach(row => row.fill(0));
+        player.score = 0;
+        player.lines = 0;
+        player.next = null; // 重置預覽
+        
+        if (difficulty === 'low') {
+            dropInterval = 1000;
+            player.level = 1;
+        } else if (difficulty === 'medium') {
+            dropInterval = 600;
+            player.level = 5;
+        } else if (difficulty === 'high') {
+            dropInterval = 300;
+            player.level = 10;
+        }
+
+        updateScore();
+        document.getElementById('overlay').style.display = 'none';
+        document.getElementById('menu-content').style.display = 'none';
+        document.getElementById('game-over-content').style.display = 'none';
+        
+        isPaused = false;
+        playerReset();
+        update();
+    }
+
+    function gameOver() {
+        isPaused = true;
+        cancelAnimationFrame(animationId);
+        document.getElementById('overlay').style.display = 'flex';
+        document.getElementById('menu-content').style.display = 'none';
+        document.getElementById('game-over-content').style.display = 'flex';
+        document.getElementById('final-score').innerText = player.score;
+    }
+
+    function resetMenu() {
+        document.getElementById('game-over-content').style.display = 'none';
+        document.getElementById('menu-content').style.display = 'flex';
+    }
+
+    document.addEventListener('keydown', event => {
+        if (isPaused) return;
+
+        if (event.keyCode === 37) { // Left
+            playerMove(-1);
+        } else if (event.keyCode === 39) { // Right
+            playerMove(1);
+        } else if (event.keyCode === 40) { // Down
+            playerDrop();
+        } else if (event.keyCode === 38) { // Up (Rotate)
+            playerRotate(1);
+        }
+    });
+
+</script>
+</body>
+</html>
